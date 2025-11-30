@@ -1,5 +1,7 @@
 #include "../include/spsc_queue.hpp"
+#include "../include/spsc_queue_opt.hpp"
 #include "../include/mutex_queue.hpp"
+#include <boost/lockfree/spsc_queue.hpp>
 #include <chrono>
 #include <thread>
 #include <iostream>
@@ -52,7 +54,9 @@ int main() {
     std::cout << "Queue capacity: " << QUEUE_CAPACITY << "\n\n";
 
     measure_throughput<SPSCQueue<int, QUEUE_CAPACITY>>("SPSCQueue");
+    measure_throughput<SPSCQueueOpt<int, QUEUE_CAPACITY>>("SPSCQueueOpt");
     measure_throughput<MutexQueue<int, QUEUE_CAPACITY>>("MutexQueue");
+    measure_throughput<boost::lockfree::spsc_queue<int, boost::lockfree::capacity<QUEUE_CAPACITY>>>("Boost.SPSC");
 
     std::cout << "\n";
     return 0;
