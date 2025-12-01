@@ -82,7 +82,7 @@ Sequential consistency (`std::memory_order_seq_cst`) provides a total order of o
 
 False sharing occurs when two variables on the same cache line are written by different cores. Each write invalidates the entire line on the other core, causing expensive cache coherency traffic—even though the variables are logically independent.
 
-In the basic `SPSCQueue`, `head_` and `tail_` sit adjacent in memory. The producer writes `tail_`, the consumer writes `head_`, and both bounce the cache line back and forth.
+In the basic `SPSCQueue`, `head_` and `tail_` sit adjacent in memory. The producer writes `tail_`, the consumer writes `head_`, and both bounce the cache line back and forth. The result is greater than 4x throughput on Apple Silicon.
 
 ```cpp
 // SPSCQueueOpt separates them:
@@ -90,13 +90,11 @@ alignas(CACHE_LINE_SIZE) std::atomic<size_t> head_{0};
 alignas(CACHE_LINE_SIZE) std::atomic<size_t> tail_{0};
 ```
 
-Result: **4x throughput improvement** (29M → 122M ops/sec).
-
 ### 2. Cached Indices
 
-Every `push()` reads `head_` to check if the queue is full. Every `pop()` reads `tail_` to check if empty. These are atomic loads from variables written by the other thread—potential cache misses every time.
+Every `push()` reads `head_` to check if the queue is full. Every `pop()` reads `tail_` to check if empty. These are atomic loads from variables written by the other thread, and are potential cache misses every time.
 
-The optimization: cache the other thread's index locally. The cached value can only be *behind* reality (the other thread only moves forward), so it's always safe to use. Only reload the atomic when the cached value suggests full/empty.
+The optimization is to cache the other thread's index locally. The cached value can only be behind reality (the other thread only moves forward), so it's always safe to use. We only reload the atomic when the cached value suggests a head and tail collision. This reduces atomic loads from one-per-operation to one-per-wrap-around in the common case.
 
 ```cpp
 // Producer caches consumer's head
@@ -105,8 +103,6 @@ if (next_tail == cached_head_) {
     if (next_tail == cached_head_) return false;
 }
 ```
-
-This reduces atomic loads from one-per-operation to one-per-wrap-around in the common case.
 
 ### 3. Power-of-2 Capacity
 
@@ -118,7 +114,7 @@ next_tail = (tail + 1) % Capacity;
 next_tail = (tail + 1) & (Capacity - 1);
 ```
 
-For power-of-2 `N`, `(N - 1)` is a bitmask of all 1s. The AND keeps only the lower bits, equivalent to modulo but without division. The `static_assert` in `SPSCQueueOpt` enforces this constraint at compile time.
+For power-of-2 `N`, `(N - 1)` is a bitmask of all 1s. The AND keeps only the lower log2(Capacity) bits, which is equivalent to modulo for power-of-2 values. This is equivalent to modulo but without costly division assembly. The `static_assert` in `SPSCQueueOpt` enforces this constraint at compile time.
 
 ## Benchmark Results
 
@@ -164,5 +160,4 @@ make
 
 - [C++ Reference: std::memory_order](https://en.cppreference.com/w/cpp/atomic/memory_order)
 - [Preshing on Programming: Acquire and Release Semantics](https://preshing.com/20120913/acquire-and-release-semantics/)
-- [1024cores: Lock-Free Algorithms](https://www.1024cores.net/home/lock-free-algorithms)
 - [A Tour of C++ (Stroustrup)](https://www.stroustrup.com/tour3.html) — Chapters on concurrency
