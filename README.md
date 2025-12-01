@@ -80,12 +80,13 @@ Sequential consistency (`std::memory_order_seq_cst`) provides a total order of o
 
 ### 1. Cache-Line Padding
 
-False sharing occurs when two variables on the same cache line are written by different cores. Each write invalidates the entire line on the other core, causing expensive cache coherency traffic—even though the variables are logically independent.
+False sharing occurs when two variables on the same cache line are written by different cores. Each write invalidates the entire line on the other core, causing expensive cache coherency traffic even though the variables are logically independent.
 
-In the basic `SPSCQueue`, `head_` and `tail_` sit adjacent in memory. The producer writes `tail_`, the consumer writes `head_`, and both bounce the cache line back and forth. The result is greater than 4x throughput on Apple Silicon.
+In the basic `SPSCQueue`, `head_` and `tail_` sit adjacent in memory. The producer writes `tail_`, the consumer writes `head_`, and both bounce the cache line back and forth.
+
+In `SPSCQueueOpt`, the padding allows the producer core and the consumer core to write their respective values to their own cache lines, allowing true caching.
 
 ```cpp
-// SPSCQueueOpt separates them:
 alignas(CACHE_LINE_SIZE) std::atomic<size_t> head_{0};
 alignas(CACHE_LINE_SIZE) std::atomic<size_t> tail_{0};
 ```
