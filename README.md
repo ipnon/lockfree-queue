@@ -4,7 +4,7 @@ A bounded, single-producer single-consumer lock-free queue implemented in C++17.
 
 ## Overview
 
-<!-- TODO(human): 1-2 sentences describing what this project is and why lock-free matters -->
+Lock-free queues enable high-throughput producer-consumer patterns without mutex contention. In GPU systems, they're used in data loading pipelines, multi-GPU coordination, and anywhere the CPU must keep pace with GPU compute without becoming a bottleneck.
 
 ## Usage
 
@@ -27,54 +27,54 @@ if (queue.pop(val)) {
 
 ### The Problem
 
-<!-- TODO(human): Why can't we just use regular variables? What goes wrong without atomics/ordering? -->
+Without atomics, concurrent reads and writes to `head_` and `tail_` are data races, undefined behavior in C++. But atomics alone aren't enough. Without memory ordering, the compiler and CPU can reorder operations. A consumer might see an updated `tail_` index before the data at that index is actually written. Acquire-release ordering ensures that when the consumer sees a new `tail_`, the corresponding buffer write is guaranteed to be visible.
 
 ### Push Operation
 
 ```cpp
 bool push(const T& item) {
+
+    // The producer is the only writer to tail_.
+    // Reading your own  variable needs no synchronization.
     const size_t tail = tail_.load(std::memory_order_relaxed);
     const size_t next_tail = (tail + 1) % Capacity;
+
+    // Pairs with the consumer's release store to head_.
+    // Ensures the producer sees the consumer's progress.
     const size_t head = head_.load(std::memory_order_acquire);
 
     if (next_tail == head) return false;
-
     buffer_[tail] = item;
+
+    // Ensures the buffer write is visible to any consumer that reads this tail_.
     tail_.store(next_tail, std::memory_order_release);
     return true;
 }
 ```
 
-<!-- TODO(human): Explain each memory order choice:
-- Why is tail_.load() relaxed?
-- Why is head_.load() acquire?
-- Why is tail_.store() release?
--->
-
 ### Pop Operation
 
 ```cpp
 bool pop(T& item) {
+
+    // The consumer is the only writer to head_.
     const size_t head = head_.load(std::memory_order_relaxed);
+
+    // Pairs with the producer's release store to tail_.
     const size_t tail = tail_.load(std::memory_order_acquire);
 
     if (head == tail) return false;
-
     item = buffer_[head];
+
+    // Ensures the consumer's read is complete before the producer can reuse this slot.
     head_.store((head + 1) % Capacity, std::memory_order_release);
     return true;
 }
 ```
 
-<!-- TODO(human): Explain each memory order choice:
-- Why is head_.load() relaxed?
-- Why is tail_.load() acquire?
-- Why is head_.store() release?
--->
-
 ### Why Not Sequential Consistency?
 
-<!-- TODO(human): Why don't we need memory_order_seq_cst anywhere? What does seq_cst provide that we don't need? -->
+Sequential consistency (`std::memory_order_seq_cst`) provides a total order of operations across all threads. This is expensive and unnecessary here. SPSC only requires pairwise synchronization: the producer publishes to `tail_`, the consumer observes it; the consumer publishes to `head_`, the producer observes it. Acquire-release handles these two independent channels without the overhead of global ordering.
 
 ## Optimizations (SPSCQueueOpt)
 
