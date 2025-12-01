@@ -52,26 +52,19 @@ double measure_throughput(const char* name) {
     return ops_per_sec;
 }
 
-// ============================================================================
-// LATENCY BENCHMARKING
-// ============================================================================
-
 struct LatencyStats {
     double p50;
     double p99;
     double max;
 };
 
-// TODO(human): Implement this function
-// Given a vector of latency samples (in nanoseconds), compute percentiles.
-// Hint: What do you need to do to a vector before you can extract percentiles?
-// Hint: For a sorted vector of size n, p50 is at index n/2, p99 is at index (n*99)/100
 LatencyStats compute_stats(std::vector<double>& samples) {
     LatencyStats stats;
 
-    // TODO(human): Step 1 - Prepare the samples for percentile extraction
+    // Prepare the samples for percentile extraction
     std::sort(samples.begin(), samples.end());
-    // TODO(human): Step 2 - Extract p50, p99, and max from the samples
+    
+    // Extract p50, p99, and max from the samples
     size_t n = samples.size();
     stats.p50 = samples[n / 2];
     stats.p99 = samples[(n * 99) / 100];
@@ -80,43 +73,39 @@ LatencyStats compute_stats(std::vector<double>& samples) {
     return stats;
 }
 
-// TODO(human): Implement this function
-// Measure the latency of individual push and pop operations.
-// Key insight: We measure single-threaded to isolate operation cost from
-// thread synchronization overhead.
 template<typename Queue>
 void measure_latency(const char* name) {
     Queue queue;
     std::vector<double> push_samples(LATENCY_SAMPLES);
     std::vector<double> pop_samples(LATENCY_SAMPLES);
 
-    // TODO(human): Step 1 - Pre-fill the queue to ~50% capacity
-    // Why? Think about what happens if you measure push() on a full queue
-    // or pop() on an empty queue.
-
-    // TODO(human): Step 2 - Measure push latency
-    // For each sample:
-    //   - You need room in the queue to push. How do you ensure that?
-    //   - Record start time
-    //   - Do the push
-    //   - Record end time
-    //   - Store the duration in push_samples[i]
-    for (size_t i = 0; i < LATENCY_SAMPLES; ++i) {
-        // Your timing code here
+    // Pre-fill the queue to ~50% capacity
+    for (size_t i = 0; i < QUEUE_CAPACITY / 2; ++i) {
+        queue.push(static_cast<int>(i));
     }
 
-    // TODO(human): Step 3 - Reset queue state for pop measurements
-    // Drain and refill to ~50% capacity
-
-    // TODO(human): Step 4 - Measure pop latency
-    // For each sample:
-    //   - Record start time
-    //   - Do the pop
-    //   - Record end time
-    //   - Store the duration in pop_samples[i]
-    //   - You need items in the queue for next iteration. How do you ensure that?
+    // Measure push latency
     for (size_t i = 0; i < LATENCY_SAMPLES; ++i) {
-        // Your timing code here
+        int val;
+        queue.pop(val);
+        auto start = Clock::now();
+        queue.push(static_cast<int>(i));
+        auto stop = Clock::now();
+        push_samples[i] = std::chrono::duration_cast<Duration>(stop - start).count();
+    }
+
+    // Reset queue state for pop measurements
+    int val;
+    while (queue.pop(val)) {}  // Returns false when empty
+
+    // Measure pop latency
+    for (size_t i = 0; i < LATENCY_SAMPLES; ++i) {
+        auto start = Clock::now();
+        int val;
+        queue.pop(val);
+        auto stop = Clock::now();
+        pop_samples[i] = std::chrono::duration_cast<Duration>(stop - start).count();
+        queue.push(static_cast<int>(i));  // Cache behavior is determined by memory address access
     }
 
     // Compute and print results
@@ -145,14 +134,13 @@ int main() {
     measure_throughput<MutexQueue<int, QUEUE_CAPACITY>>("MutexQueue");
     measure_throughput<boost::lockfree::spsc_queue<int, boost::lockfree::capacity<QUEUE_CAPACITY>>>("Boost.SPSC");
 
-    // TODO(human): Uncomment these once you've implemented measure_latency
-    // std::cout << "\n=== Queue Latency Benchmark ===\n";
-    // std::cout << "Samples: " << LATENCY_SAMPLES << " per operation\n\n";
-    //
-    // measure_latency<SPSCQueue<int, QUEUE_CAPACITY>>("SPSCQueue");
-    // measure_latency<SPSCQueueOpt<int, QUEUE_CAPACITY>>("SPSCQueueOpt");
-    // measure_latency<MutexQueue<int, QUEUE_CAPACITY>>("MutexQueue");
-    //
+    std::cout << "\n=== Queue Latency Benchmark ===\n";
+    std::cout << "Samples: " << LATENCY_SAMPLES << " per operation\n\n";
+    
+    measure_latency<SPSCQueue<int, QUEUE_CAPACITY>>("SPSCQueue");
+    measure_latency<SPSCQueueOpt<int, QUEUE_CAPACITY>>("SPSCQueueOpt");
+    measure_latency<MutexQueue<int, QUEUE_CAPACITY>>("MutexQueue");
+    
     // Note: Boost's queue has a slightly different API. Once you get the others
     // working, you can either skip Boost or write a separate measure_latency_boost().
 
